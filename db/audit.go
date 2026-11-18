@@ -430,7 +430,7 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 		`LOWER(label) LIKE '%tbd%' OR LOWER(label) LIKE '%todo%' OR ` +
 		`LOWER(description) LIKE '%open question%' OR LOWER(description) LIKE '%unresolved%' OR ` +
 		`LOWER(description) LIKE '%tbd%' OR LOWER(description) LIKE '%todo%')`
-	const ageFilter = `((occurred_at IS NOT NULL AND occurred_at < ?) OR (occurred_at IS NULL AND created_at < ?))`
+	const ageFilter = `((occurred_at IS NOT NULL AND occurred_at < ?) OR (occurred_at IS NULL AND COALESCE(updated_at, created_at) < ?))`
 	var rows3 *sql.Rows
 	if domain != "" {
 		rows3, err = st.db.Query(
@@ -494,12 +494,12 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 	if domain != "" {
 		rows5, err = st.db.Query(
 			`SELECT id, label, description, why_matters, domain, created_at, updated_at, occurred_at, archived_at, tags, node_kind `+
-				`FROM nodes WHERE archived_at IS NULL AND domain = ? AND node_kind = 'transient' AND created_at < ?`,
+				`FROM nodes WHERE archived_at IS NULL AND domain = ? AND node_kind = 'transient' AND COALESCE(updated_at, created_at) < ?`,
 			domain, cutoff7)
 	} else {
 		rows5, err = st.db.Query(
 			`SELECT id, label, description, why_matters, domain, created_at, updated_at, occurred_at, archived_at, tags, node_kind `+
-				`FROM nodes WHERE archived_at IS NULL AND node_kind = 'transient' AND created_at < ?`,
+				`FROM nodes WHERE archived_at IS NULL AND node_kind = 'transient' AND COALESCE(updated_at, created_at) < ?`,
 			cutoff7)
 	}
 	if err != nil {

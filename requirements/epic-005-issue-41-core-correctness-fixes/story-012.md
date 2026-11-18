@@ -20,11 +20,11 @@ Refs: db/audit.go:429 (Rule 4 ageFilter), db/audit.go:493 (Rule 6 query)
 
 ## Acceptance criteria
 
-- [ ] AC-STORY-012-20cd729b: A transient node revised within the last 7 days does not appear in audit(mode=stale), regardless of when it was created
-- [ ] AC-STORY-012-1b856387: An open-question node revised within the last 30 days does not appear in audit(mode=stale), regardless of when it was created
-- [ ] AC-STORY-012-2b55f048: A transient node not revised for more than 7 days still appears in audit(mode=stale)
-- [ ] AC-STORY-012-1717e0df: An open-question node not revised for more than 30 days still appears in audit(mode=stale)
-- [ ] AC-STORY-012-5c16d235: go test ./... green
+- [x] AC-STORY-012-20cd729b: A transient node revised within the last 7 days does not appear in audit(mode=stale), regardless of when it was created
+- [x] AC-STORY-012-1b856387: An open-question node revised within the last 30 days does not appear in audit(mode=stale), regardless of when it was created
+- [x] AC-STORY-012-2b55f048: A transient node not revised for more than 7 days still appears in audit(mode=stale)
+- [x] AC-STORY-012-1717e0df: An open-question node not revised for more than 30 days still appears in audit(mode=stale)
+- [x] AC-STORY-012-5c16d235: go test ./... green
 
 ## Notes
 
@@ -34,3 +34,5 @@ Dev notes:
 - Rule 4 fix (db/audit.go:429): change the ageFilter constant's occurred_at-null branch from `(occurred_at IS NULL AND created_at < ?)` to `(occurred_at IS NULL AND COALESCE(updated_at, created_at) < ?)`.
 - The 7-day and 30-day cutoff constants remain unchanged in this story.
 - Deferred to a follow-up story: optional review_after column, revise(verified=true) clock-reset, configurable window durations.
+<!-- backlog-mcp: 2026-11-18T13:18:11Z -->
+Fixed Rule 4 (open-question stale check) and Rule 6 (transient stale check) in db/audit.go to use COALESCE(updated_at, created_at) instead of bare created_at. This means a revision restarts the staleness clock. Updated two existing tests that back-dated only created_at to also back-date updated_at (representing nodes never revised since creation). Added four new tests covering all four ACs: revised transient not flagged, revised open-question not flagged, unrevised transient still flagged, unrevised open-question still flagged. go test ./... green.

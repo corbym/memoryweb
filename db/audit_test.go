@@ -318,14 +318,15 @@ func TestFindDrift_TransientOlderThan7Days_IsDriftCandidate(t *testing.T) {
 		t.Fatalf("AddNode: %v", err)
 	}
 
-	// Backdate created_at to 8 days ago via raw SQL.
+	// Backdate both created_at and updated_at to 8 days ago — simulates a node
+	// that was created and never revised since then.
 	rawDB, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
 		t.Fatalf("open raw db: %v", err)
 	}
 	defer rawDB.Close()
 	stale := time.Now().UTC().AddDate(0, 0, -8).Format("2006-01-02T15:04:05Z")
-	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ? WHERE id = ?`, stale, n.ID); err != nil {
+	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id = ?`, stale, stale, n.ID); err != nil {
 		t.Fatalf("backdate: %v", err)
 	}
 	rawDB.Close()
@@ -522,7 +523,7 @@ func TestGetStaleDrift_TransientNodes(t *testing.T) {
 		t.Fatalf("open raw db: %v", err)
 	}
 	old := time.Now().UTC().AddDate(0, 0, -8).Format("2006-01-02T15:04:05Z")
-	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ? WHERE id = ?`, old, n.ID); err != nil {
+	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id = ?`, old, old, n.ID); err != nil {
 		t.Fatalf("backdate: %v", err)
 	}
 	rawDB.Close()
@@ -1561,6 +1562,176 @@ func TestFindDrift_ResolvedPair_SupersedesRevived(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("contradicts pair must be re-surfaced when both nodes were revised after the supersedes resolution edge")
+	}
+}
+
+// ── STORY-012: staleness clock uses updated_at ────────────────────────────────
+
+// TestFindDrift_TransientNode_RevisedWithin7Days_NotFlagged verifies AC-STORY-012-20cd729b:
+// a transient node revised within the last 7 days must not appear as stale even
+// if it was created more than 7 days ago.
+func TestFindDrift_TransientNode_RevisedWithin7Days_NotFlagged(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "test.db")
+	s, err := db.New(dbPath)
+	if err != nil {
+		t.Fatalf("db.New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	n, err := s.AddNode("sprint ticket revised", "d", "w", "transient-revised", nil, "", "transient")
+	if err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+
+	// created_at is 10 days ago; updated_at is 2 days ago — simulates a revision on day 8.
+	rawDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	oldCreated := time.Now().UTC().AddDate(0, 0, -10).Format("2006-01-02T15:04:05Z")
+	recentUpdated := time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02T15:04:05Z")
+	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id = ?`, oldCreated, recentUpdated, n.ID); err != nil {
+		rawDB.Close()
+		t.Fatalf("set timestamps: %v", err)
+	}
+	rawDB.Close()
+
+	candidates, err := s.FindDrift("transient-revised", 10, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	for _, c := range candidates {
+		if c.Node.ID == n.ID && strings.Contains(c.Reason, "transient") {
+			t.Errorf("transient node revised 2 days ago must not appear as stale (created 10 days ago); got reason: %q", c.Reason)
+		}
+	}
+}
+
+// TestFindDrift_OpenQuestion_RevisedWithin30Days_NotFlagged verifies AC-STORY-012-1b856387:
+// an open-question node revised within the last 30 days must not appear as stale
+// even if it was created more than 30 days ago.
+func TestFindDrift_OpenQuestion_RevisedWithin30Days_NotFlagged(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "test.db")
+	s, err := db.New(dbPath)
+	if err != nil {
+		t.Fatalf("db.New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	n, err := s.AddNode("open question: should we migrate auth", "d", "w", "oq-revised", nil, "", "")
+	if err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+
+	// created_at is 35 days ago; updated_at is 5 days ago — node was revised after the 30-day cutoff.
+	rawDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	oldCreated := time.Now().UTC().AddDate(0, 0, -35).Format("2006-01-02T15:04:05Z")
+	recentUpdated := time.Now().UTC().AddDate(0, 0, -5).Format("2006-01-02T15:04:05Z")
+	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id = ?`, oldCreated, recentUpdated, n.ID); err != nil {
+		rawDB.Close()
+		t.Fatalf("set timestamps: %v", err)
+	}
+	rawDB.Close()
+
+	candidates, err := s.FindDrift("oq-revised", 10, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	for _, c := range candidates {
+		if c.Node.ID == n.ID && strings.Contains(c.Reason, "open question") {
+			t.Errorf("open-question node revised 5 days ago must not appear as stale (created 35 days ago); got reason: %q", c.Reason)
+		}
+	}
+}
+
+// TestFindDrift_TransientNode_NotRevisedFor7Days_StillFlagged verifies AC-STORY-012-2b55f048:
+// a transient node whose last update is older than 7 days still appears in stale.
+func TestFindDrift_TransientNode_NotRevisedFor7Days_StillFlagged(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "test.db")
+	s, err := db.New(dbPath)
+	if err != nil {
+		t.Fatalf("db.New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	n, err := s.AddNode("sprint ticket never revised", "d", "w", "transient-unrevised", nil, "", "transient")
+	if err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+
+	// Both created_at and updated_at are 8 days ago — node was never revised.
+	rawDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	past := time.Now().UTC().AddDate(0, 0, -8).Format("2006-01-02T15:04:05Z")
+	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id = ?`, past, past, n.ID); err != nil {
+		rawDB.Close()
+		t.Fatalf("backdate: %v", err)
+	}
+	rawDB.Close()
+
+	candidates, err := s.FindDrift("transient-unrevised", 10, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	found := false
+	for _, c := range candidates {
+		if c.Node.ID == n.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("transient node not revised for 8 days must still appear as stale")
+	}
+}
+
+// TestFindDrift_OpenQuestion_NotRevisedFor30Days_StillFlagged verifies AC-STORY-012-1717e0df:
+// an open-question node whose last update is older than 30 days still appears in stale.
+func TestFindDrift_OpenQuestion_NotRevisedFor30Days_StillFlagged(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "test.db")
+	s, err := db.New(dbPath)
+	if err != nil {
+		t.Fatalf("db.New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	n, err := s.AddNode("open question: unresolved auth migration", "d", "w", "oq-unrevised", nil, "", "")
+	if err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+
+	// Both created_at and updated_at are 35 days ago — node was never revised.
+	rawDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	past := time.Now().UTC().AddDate(0, 0, -35).Format("2006-01-02T15:04:05Z")
+	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id = ?`, past, past, n.ID); err != nil {
+		rawDB.Close()
+		t.Fatalf("backdate: %v", err)
+	}
+	rawDB.Close()
+
+	candidates, err := s.FindDrift("oq-unrevised", 10, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	found := false
+	for _, c := range candidates {
+		if c.Node.ID == n.ID && strings.Contains(c.Reason, "open question") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("open-question node not revised for 35 days must still appear as stale")
 	}
 }
 
