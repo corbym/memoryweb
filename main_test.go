@@ -1653,3 +1653,60 @@ func TestRunDoctor_AuthGatewayOllama(t *testing.T) {
 		t.Errorf("gateway did not receive the Bearer token (got %q)", gotAuth)
 	}
 }
+
+// TestRunBackfill_FailureMessages verifies the two failure-message branches when
+// progressFired is true (candidates existed but all embeds failed): one for a
+// reachable server and one for an unreachable server.
+func TestRunBackfill_FailureMessages(t *testing.T) {
+	store, _ := newTestStore(t)
+	if !store.VecAvailable() {
+		t.Skip("sqlite-vec not available")
+	}
+
+	// Disable Ollama so AddNode stores the node without an embedding, leaving
+	// it as a backfill candidate, and so BackfillEmbeddings' embed calls all fail.
+	t.Setenv("MEMORYWEB_OLLAMA_ENDPOINT", "disabled")
+	if _, err := store.AddNode("backfill-test", "desc", "why", "test", nil, "", "decision"); err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+
+	t.Run("reachable", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		defer ln.Close()
+		t.Setenv("OLLAMA_HOST", ln.Addr().String())
+
+		var buf bytes.Buffer
+		if err := runBackfill(store, &buf, false); err != nil {
+			t.Fatalf("runBackfill: %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "server reachable on") {
+			t.Errorf("expected reachable message; got:\n%s", out)
+		}
+		if strings.Contains(out, "ollama serve") {
+			t.Errorf("reachable path must not tell user to run ollama serve; got:\n%s", out)
+		}
+	})
+
+	t.Run("unreachable", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		addr := ln.Addr().String()
+		ln.Close()
+		t.Setenv("OLLAMA_HOST", addr)
+
+		var buf bytes.Buffer
+		if err := runBackfill(store, &buf, false); err != nil {
+			t.Fatalf("runBackfill: %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "not reachable on") {
+			t.Errorf("expected unreachable message; got:\n%s", out)
+		}
+	})
+}

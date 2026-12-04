@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1409,7 +1410,7 @@ func runDoctor(store *db.Store, out io.Writer, dbPath, home string, jsonMode boo
 
 	if ollamaServerOK {
 		model := db.EmbeddingModel()
-		if names, err := ollamaModelNames(2 * time.Second); err == nil && strings.Contains(strings.Join(names, "\n"), model) {
+		if names, err := ollamaModelNames(2 * time.Second); err == nil && slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, model) }) {
 			add("Ollama model", "ok", model+" ready")
 		} else if errors.Is(err, errOllamaUnauthorized) {
 			add("Ollama model", "fail", "authentication failed (401) — set MEMORYWEB_OLLAMA_API_KEY or OLLAMA_API_KEY")
