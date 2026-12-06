@@ -1385,7 +1385,7 @@ func TestAudit_Stale_Placeholder_ReasonString_InOutput(t *testing.T) {
 	mustNotError(t, call(t, h, "connect", map[string]any{
 		"from_memory":  phID,
 		"to_memory":    doneID,
-		"relationship": "leads_to",
+		"relationship": "led_to",
 	}))
 
 	tr := call(t, h, "audit", map[string]any{

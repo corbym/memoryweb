@@ -1418,6 +1418,85 @@ func TestLifecycleStates_CustomResolvedPrefix(t *testing.T) {
 	}
 }
 
+// TestFindDrift_BlankKeywordListFallsBackToDefaults: a config keyword list
+// containing only blank/whitespace entries must fall back to defaults —
+// not produce LIKE '%%' which would match every live node.
+func TestFindDrift_BlankKeywordListFallsBackToDefaults(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES(?,?)`,
+		"drift_superseded_keywords", `["", "  "]`); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
+	domain := "kw-blank-fallback"
+	deprecated, _ := s.AddNode("deprecated payment flow", "d", "w", domain, nil, "", "decision")
+	other, _ := s.AddNode("active checkout flow", "d", "w", domain, nil, "", "decision")
+
+	candidates, err := s.FindDrift(domain, 100, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	ids := make(map[string]bool)
+	for _, c := range candidates {
+		ids[c.Node.ID] = true
+	}
+	if !ids[deprecated.ID] {
+		t.Error("node matching default keyword 'deprecated' should be found after blank-only custom list falls back to defaults")
+	}
+	if ids[other.ID] {
+		t.Error("non-matching node must not appear — blank list must not produce LIKE '%%' matching every node")
+	}
+}
+
+// TestFindDrift_KeywordWithApostropheNoSQLError: a config keyword containing a
+// single quote must not cause a SQL parse error in FindDrift or FindPlaceholders.
+func TestFindDrift_KeywordWithApostropheNoSQLError(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES(?,?)`,
+		"drift_superseded_keywords", `["n'est plus valide", "veraltet"]`); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
+	domain := "kw-apostrophe"
+	s.AddNode("ce systeme n'est plus valide", "d", "w", domain, nil, "", "decision") //nolint:errcheck
+
+	if _, err := s.FindDrift(domain, 100, nil, nil, "", 2); err != nil {
+		t.Fatalf("FindDrift with apostrophe keyword must not return SQL error: %v", err)
+	}
+	if _, err := s.FindPlaceholders(domain, 100, 30, 60, nil); err != nil {
+		t.Fatalf("FindPlaceholders with apostrophe keyword must not return SQL error: %v", err)
+	}
+}
+
+// TestFindPlaceholders_KeywordCaseInsensitiveReason: an uppercase config keyword
+// must appear correctly in the reason string — placeholderReason must lowercase
+// the keyword before comparing, matching the SQL path in buildLikeOr.
+func TestFindPlaceholders_KeywordCaseInsensitiveReason(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES(?,?)`,
+		"drift_placeholder_keywords", `["PENDING_REVIEW"]`); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
+	domain := "kw-case-reason"
+	n, _ := s.AddNode("pending_review: auth migration", "d", "w", domain, nil, "", "decision")
+	other, _ := s.AddNode("storage layer decision", "d", "w", domain, nil, "", "decision")
+	if _, err := s.AddEdge(n.ID, other.ID, "connects_to", "links"); err != nil {
+		t.Fatalf("AddEdge: %v", err)
+	}
+
+	got, err := s.FindPlaceholders(domain, 10, 30, 60, nil)
+	if err != nil {
+		t.Fatalf("FindPlaceholders: %v", err)
+	}
+	for _, c := range got {
+		if c.Node.ID == n.ID {
+			if !strings.Contains(c.Reason, "PENDING_REVIEW") {
+				t.Errorf("reason should contain keyword %q; got %q", "PENDING_REVIEW", c.Reason)
+			}
+			return
+		}
+	}
+	t.Errorf("node with uppercase config keyword should appear in placeholders")
+}
+
 func TestFindPlaceholders_Archived(t *testing.T) {
 	s := newStore(t)
 	n := mustAddNode(t, s, "TODO: archived placeholder", "ph-archived")

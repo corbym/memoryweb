@@ -9,4 +9,6 @@ When a story reaches `done`, remove it from the backlog and renumber.
 4. [STORY-005](epic-003-deferred/story-005.md) ([EPIC-003](epic-003-deferred/epic-003.md)) — Add occurred_at to embedding text for date-query recall *(deferred)*
 5. [STORY-006](epic-003-deferred/story-006.md) ([EPIC-003](epic-003-deferred/epic-003.md)) — HTTP MCP Bridge — memoryweb serve subcommand *(deferred)*
 6. [STORY-014](epic-005-issue-41-core-correctness-fixes/story-014.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — orient(topic=X) without domain runs workspace-wide semantic search
-7. [STORY-019](epic-005-issue-41-core-correctness-fixes/story-019.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — Fix stale digest dropping placeholder fields; add tie-breaking and digest shape tests
+7. [STORY-020](epic-005-issue-41-core-correctness-fixes/story-020.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — Add review_after field to nodes — schema, remember, revise parameters
+8. [STORY-021](epic-005-issue-41-core-correctness-fixes/story-021.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — Drift rule: flag nodes past their review_after date in audit(mode=stale) and stale_count
+9. [STORY-022](epic-005-issue-41-core-correctness-fixes/story-022.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — revise(verified=true) — record in-place verification without content change

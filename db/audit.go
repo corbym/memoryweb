@@ -584,7 +584,7 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 		SELECT 1 FROM edges e7
 		JOIN nodes n2 ON n2.id = e7.to_node AND n2.archived_at IS NULL
 		WHERE e7.from_node = n.id
-		  AND (e7.relationship = 'connects_to' OR e7.relationship = 'led_to' OR e7.relationship = 'leads_to')
+		  AND (e7.relationship = 'connects_to' OR e7.relationship = 'led_to')
 		  AND ` + completionSignals + `)`
 
 	var rows7 *sql.Rows
@@ -824,7 +824,7 @@ LIMIT ?`
 func placeholderReason(n Node, ageDays, connCount int, placeholderKWs []string) string {
 	label := strings.ToLower(n.Label)
 	for _, kw := range placeholderKWs {
-		if strings.Contains(label, kw) {
+		if strings.Contains(label, strings.ToLower(kw)) {
 			return fmt.Sprintf("placeholder keyword %q in label, %d days old, %d connections", kw, ageDays, connCount)
 		}
 	}

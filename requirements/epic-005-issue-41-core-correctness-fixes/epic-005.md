@@ -16,4 +16,7 @@ Five bugs and design gaps filed by Fable 2 in GitHub issue #41. In priority orde
 - [x] [STORY-016](story-016.md) — Misdomain check: exclude batch siblings from KNN check to prevent cross-item false flags
 - [x] [STORY-017](story-017.md) — remember tool description still says "new domain" for misdomain fields
 - [x] [STORY-018](story-018.md) — audit(mode=orphans, digest=true) returns wrong shape when no orphans
-- [ ] [STORY-019](story-019.md) — Fix stale digest dropping placeholder fields; add tie-breaking and digest shape tests
+- [x] [STORY-019](story-019.md) — Fix stale digest dropping placeholder fields; add tie-breaking and digest shape tests
+- [ ] [STORY-020](story-020.md) — Add review_after field to nodes — schema, remember, revise parameters
+- [ ] [STORY-021](story-021.md) — Drift rule: flag nodes past their review_after date in audit(mode=stale) and stale_count
+- [ ] [STORY-022](story-022.md) — revise(verified=true) — record in-place verification without content change

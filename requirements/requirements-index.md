@@ -41,4 +41,7 @@
 | [STORY-016](./epic-005-issue-41-core-correctness-fixes/story-016.md) | Misdomain check: exclude batch siblings from KNN check to prevent cross-item false flags | done | bug |
 | [STORY-017](./epic-005-issue-41-core-correctness-fixes/story-017.md) | remember tool description still says "new domain" for misdomain fields | done | bug |
 | [STORY-018](./epic-005-issue-41-core-correctness-fixes/story-018.md) | audit(mode=orphans, digest=true) returns wrong shape when no orphans | done | bug |
-| [STORY-019](./epic-005-issue-41-core-correctness-fixes/story-019.md) | Fix stale digest dropping placeholder fields; add tie-breaking and digest shape tests | draft | bug |
+| [STORY-019](./epic-005-issue-41-core-correctness-fixes/story-019.md) | Fix stale digest dropping placeholder fields; add tie-breaking and digest shape tests | done | bug |
+| [STORY-020](./epic-005-issue-41-core-correctness-fixes/story-020.md) | Add review_after field to nodes — schema, remember, revise parameters | draft | feature |
+| [STORY-021](./epic-005-issue-41-core-correctness-fixes/story-021.md) | Drift rule: flag nodes past their review_after date in audit(mode=stale) and stale_count | draft | feature |
+| [STORY-022](./epic-005-issue-41-core-correctness-fixes/story-022.md) | revise(verified=true) — record in-place verification without content change | draft | feature |
