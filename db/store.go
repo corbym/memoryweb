@@ -248,15 +248,21 @@ func (st *Store) LastAuditEntry() (entry AuditEntry, ok bool, err error) {
 }
 
 // loadKeywordList reads a JSON array of strings from the config table under key.
-// When the key is absent, the value is not valid JSON, or the parsed list is empty,
-// defaults is returned unchanged so existing deployments see no behaviour change.
+// When the key is absent, the value is not valid JSON, or the parsed list is empty
+// (after filtering whitespace-only entries), defaults is returned unchanged so
+// existing deployments see no behaviour change.
 func loadKeywordList(st *Store, key string, defaults []string) []string {
 	var val string
 	if err := st.db.QueryRow(`SELECT value FROM config WHERE key = ?`, key).Scan(&val); err != nil || val == "" {
 		return defaults
 	}
 	var list []string
-	if err := json.Unmarshal([]byte(val), &list); err != nil || len(list) == 0 {
+	if err := json.Unmarshal([]byte(val), &list); err != nil {
+		return defaults
+	}
+	// Filter blank entries — an empty string produces LIKE '%%' which matches every row.
+	list = filter(list, func(s string) bool { return strings.TrimSpace(s) != "" })
+	if len(list) == 0 {
 		return defaults
 	}
 	return list

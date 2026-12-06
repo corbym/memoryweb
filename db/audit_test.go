@@ -1276,14 +1276,7 @@ func TestFindDrift_DefaultSupersededKeywords_WhenConfigAbsent(t *testing.T) {
 // TestFindDrift_CustomOpenQuestionKeywords: setting drift_open_question_keywords
 // replaces the English defaults for Rule 4 entirely.
 func TestFindDrift_CustomOpenQuestionKeywords(t *testing.T) {
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "test.db")
-	s, err := db.New(dbPath)
-	if err != nil {
-		t.Fatalf("db.New: %v", err)
-	}
-	defer s.Close()
-
+	s := newStore(t)
 	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES('drift_open_question_keywords','["klären"]')`); err != nil {
 		t.Fatalf("set config: %v", err)
 	}
@@ -1293,11 +1286,8 @@ func TestFindDrift_CustomOpenQuestionKeywords(t *testing.T) {
 	english, _ := s.AddNode("tbd: service mesh approach", "desc", "why", domain, nil, "", "")
 
 	// Backdate both nodes so they exceed the 30-day age filter.
-	rawDB, _ := sql.Open("sqlite3", dbPath)
-	defer rawDB.Close()
 	old := time.Now().UTC().AddDate(0, 0, -31).Format("2006-01-02T15:04:05Z")
-	rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id IN (?, ?)`, old, old, custom.ID, english.ID)
-	rawDB.Close()
+	s.DB().Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id IN (?, ?)`, old, old, custom.ID, english.ID)
 
 	candidates, err := s.FindDrift(domain, 100, nil, nil, "", 2)
 	if err != nil {

@@ -21,7 +21,9 @@ func buildLikeOr(col string, keywords []string) string {
 	}
 	parts := make([]string, len(keywords))
 	for i, kw := range keywords {
-		escaped := escapeLike(strings.ToLower(kw))
+		// escapeLike handles LIKE metacharacters; additionally escape single quotes
+		// for inline SQL embedding (keywords are admin-controlled config, not user input).
+		escaped := strings.ReplaceAll(escapeLike(strings.ToLower(kw)), "'", "''")
 		parts[i] = "LOWER(" + col + ") LIKE '%" + escaped + "%' ESCAPE '\\'"
 	}
 	return "(" + strings.Join(parts, " OR ") + ")"

@@ -123,6 +123,7 @@ func (st *Store) LifecycleStates(nodeIDs []string) (map[string]LifecycleState, e
 		}
 	}
 
+	resolvedPrefixes := loadKeywordList(st, "lifecycle_resolved_prefix", []string{"RESOLVED"})
 	resolved := make(map[string]bool)
 	for id := range liveIDs {
 		if contested[id] {
@@ -159,7 +160,7 @@ func (st *Store) LifecycleStates(nodeIDs []string) (map[string]LifecycleState, e
 		if resolved[id] {
 			continue
 		}
-		if st.legacyResolvedLabel(labelByID[id]) {
+		if legacyResolvedLabel(labelByID[id], resolvedPrefixes) {
 			resolved[id] = true
 		}
 	}
@@ -177,8 +178,7 @@ func (st *Store) LifecycleStates(nodeIDs []string) (map[string]LifecycleState, e
 	return out, nil
 }
 
-func (st *Store) legacyResolvedLabel(label string) bool {
-	prefixes := loadKeywordList(st, "lifecycle_resolved_prefix", []string{"RESOLVED"})
+func legacyResolvedLabel(label string, prefixes []string) bool {
 	upper := strings.ToUpper(strings.TrimSpace(label))
 	for _, p := range prefixes {
 		if strings.HasPrefix(upper, strings.ToUpper(p)) {
