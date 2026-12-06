@@ -35,7 +35,7 @@
 | [STORY-010](./epic-005-issue-41-core-correctness-fixes/story-010.md) | orient(topic=...) without domain silently drops topic — return error or run workspace-wide search | done | bug |
 | [STORY-011](./epic-005-issue-41-core-correctness-fixes/story-011.md) | Misdomain check: run KNN check on all filings, not only new-domain creation | done | bug |
 | [STORY-012](./epic-005-issue-41-core-correctness-fixes/story-012.md) | Staleness clock: measure transient and open-question rules from updated_at, not created_at | done | bug |
-| [STORY-013](./epic-005-issue-41-core-correctness-fixes/story-013.md) | Hardcoded English keywords: move drift/placeholder keyword lists into config table | draft | bug |
+| [STORY-013](./epic-005-issue-41-core-correctness-fixes/story-013.md) | Hardcoded English keywords: move drift/placeholder keyword lists into config table | done | bug |
 | [STORY-014](./epic-005-issue-41-core-correctness-fixes/story-014.md) | orient(topic=X) without domain runs workspace-wide semantic search | draft | feature |
 | [STORY-015](./epic-005-issue-41-core-correctness-fixes/story-015.md) | Misdomain check: implement majority-rule to suppress false positives on correctly filed memories | done | bug |
 | [STORY-016](./epic-005-issue-41-core-correctness-fixes/story-016.md) | Misdomain check: exclude batch siblings from KNN check to prevent cross-item false flags | done | bug |

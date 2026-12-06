@@ -27,14 +27,14 @@ Refs: db/audit.go:395, db/audit.go:425, db/audit.go:578, db/audit.go:781, db/lif
 
 ## Acceptance criteria
 
-- [ ] AC-STORY-013-9802cc91: Setting drift_superseded_keywords in config changes which labels Rule 3 flags — only configured words are matched, not the English defaults
-- [ ] AC-STORY-013-af59276e: Setting drift_open_question_keywords in config changes which labels and descriptions Rule 4 matches
-- [ ] AC-STORY-013-61801b55: Setting drift_completion_keywords in config changes which target-node labels Rule 8 and FindPlaceholders treat as completion signals
-- [ ] AC-STORY-013-6acd7c4c: Setting drift_placeholder_keywords in config changes which labels FindPlaceholders treats as placeholder signals
-- [ ] AC-STORY-013-231697c9: Setting lifecycle_resolved_prefix in config changes what label prefix is treated as a legacy resolved marker
-- [ ] AC-STORY-013-75abc4e2: When a config key is absent or empty, the existing English defaults apply — no behaviour change for existing deployments
-- [ ] AC-STORY-013-916039d7: No new hardcoded English keyword patterns are introduced anywhere in the change
-- [ ] AC-STORY-013-e37c3977: go test ./... green
+- [x] AC-STORY-013-9802cc91: Setting drift_superseded_keywords in config changes which labels Rule 3 flags — only configured words are matched, not the English defaults
+- [x] AC-STORY-013-af59276e: Setting drift_open_question_keywords in config changes which labels and descriptions Rule 4 matches
+- [x] AC-STORY-013-61801b55: Setting drift_completion_keywords in config changes which target-node labels Rule 8 and FindPlaceholders treat as completion signals
+- [x] AC-STORY-013-6acd7c4c: Setting drift_placeholder_keywords in config changes which labels FindPlaceholders treats as placeholder signals
+- [x] AC-STORY-013-231697c9: Setting lifecycle_resolved_prefix in config changes what label prefix is treated as a legacy resolved marker
+- [x] AC-STORY-013-75abc4e2: When a config key is absent or empty, the existing English defaults apply — no behaviour change for existing deployments
+- [x] AC-STORY-013-916039d7: No new hardcoded English keyword patterns are introduced anywhere in the change
+- [x] AC-STORY-013-e37c3977: go test ./... green
 
 ## Notes
 
@@ -46,3 +46,6 @@ Dev notes:
 - SQL LIKE patterns must be built dynamically from the loaded list at query time, not compiled into constants.
 - No schema migration needed — config table already exists.
 - Default values must exactly match the current hardcoded strings so existing deployments see no behaviour change.
+
+<!-- backlog-mcp: 2026-12-06T14:49:19Z -->
+Added loadKeywordList(st, key, defaults) in db/store.go and buildLikeOr(col, keywords) in db/util.go. Replaced all five hardcoded English keyword lists with config-table lookups: drift_superseded_keywords (Rule 3), drift_open_question_keywords (Rule 4), drift_completion_keywords (Rule 8 + phNoSelfSignal), drift_placeholder_keywords (FindPlaceholders SQL + placeholderReason), lifecycle_resolved_prefix (legacyResolvedLabel, now a Store method). SQL LIKE patterns are built dynamically from the loaded list; defaults exactly match the previous hardcoded strings so existing deployments see no behaviour change. 7 new tests cover each config key plus the default-fallback path. go test ./... green.

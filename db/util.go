@@ -12,6 +12,21 @@ import (
 
 var nonAlpha = regexp.MustCompile(`[^a-z0-9]+`)
 
+// buildLikeOr builds a SQL fragment "(LOWER(col) LIKE '%kw1%' OR LOWER(col) LIKE '%kw2%' ...)"
+// for use in WHERE clauses. Keywords are embedded as ESCAPE-safe literals via escapeLike.
+// Returns "0" (SQL false) for an empty keyword list.
+func buildLikeOr(col string, keywords []string) string {
+	if len(keywords) == 0 {
+		return "0"
+	}
+	parts := make([]string, len(keywords))
+	for i, kw := range keywords {
+		escaped := escapeLike(strings.ToLower(kw))
+		parts[i] = "LOWER(" + col + ") LIKE '%" + escaped + "%' ESCAPE '\\'"
+	}
+	return "(" + strings.Join(parts, " OR ") + ")"
+}
+
 // escapeLike escapes the SQL LIKE metacharacters % and _ in s so that they
 // are treated as literal characters. The result should be used with
 // ESCAPE '\' in the SQL clause.

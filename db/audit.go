@@ -250,12 +250,12 @@ type DriftCandidate struct {
 //  1. Contradiction: connected by a "contradicts" edge.
 //  2. Shadow domain: live node filed under a registered alias name (unreachable by
 //     domain-scoped reads) — runs early so limit truncation does not hide data-loss rows.
-//  3. Superseded label: contains "old", "deprecated", "replaced", "legacy", "previous".
-//  4. Stale open question: contains open-question keywords and is older than 30 days.
+//  3. Superseded label: contains drift_superseded_keywords (default: "old", "deprecated", "replaced", "legacy", "previous").
+//  4. Stale open question: contains drift_open_question_keywords and is older than 30 days.
 //  5. Duplicate label: identical lowercased label in the same domain.
 //  6. Transient node older than 7 days.
 //  7. Standing node with fewer than 2 inbound edges and older than 30 days.
-//  8. Connected placeholder whose target appears resolved.
+//  8. Connected placeholder whose target label/description contains drift_completion_keywords.
 func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, memoryID string, depth int) ([]DriftCandidate, error) {
 	if limit <= 0 {
 		limit = 10
@@ -396,8 +396,7 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 	}
 
 	// ── Rule 3: superseded labels ─────────────────────────────────────────────
-	const supersededKW = `(LOWER(label) LIKE '%old%' OR LOWER(label) LIKE '%deprecated%' OR ` +
-		`LOWER(label) LIKE '%replaced%' OR LOWER(label) LIKE '%legacy%' OR LOWER(label) LIKE '%previous%')`
+	supersededKW := buildLikeOr("label", loadKeywordList(st, "drift_superseded_keywords", []string{"old", "deprecated", "replaced", "legacy", "previous"}))
 	var rows2 *sql.Rows
 	if domain != "" {
 		rows2, err = st.db.Query(
@@ -426,10 +425,8 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 
 	// ── Rule 4: stale open questions ──────────────────────────────────────────
 	cutoff30 := time.Now().UTC().AddDate(0, 0, -30)
-	const staleKW = `(LOWER(label) LIKE '%open question%' OR LOWER(label) LIKE '%unresolved%' OR ` +
-		`LOWER(label) LIKE '%tbd%' OR LOWER(label) LIKE '%todo%' OR ` +
-		`LOWER(description) LIKE '%open question%' OR LOWER(description) LIKE '%unresolved%' OR ` +
-		`LOWER(description) LIKE '%tbd%' OR LOWER(description) LIKE '%todo%')`
+	openQKWs := loadKeywordList(st, "drift_open_question_keywords", []string{"open question", "unresolved", "tbd", "todo"})
+	staleKW := "(" + buildLikeOr("label", openQKWs) + " OR " + buildLikeOr("description", openQKWs) + ")"
 	const ageFilter = `((occurred_at IS NOT NULL AND occurred_at < ?) OR (occurred_at IS NULL AND COALESCE(updated_at, created_at) < ?))`
 	var rows3 *sql.Rows
 	if domain != "" {
@@ -578,17 +575,12 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 	//   b) Has at least one outbound edge (connects_to OR led_to) to a node whose
 	//      label OR description contains a completion signal
 	//   c) The placeholder node's own label/description does NOT itself contain a completion signal
-	const completionSignals = `(LOWER(n2.label) LIKE '%complete%' OR LOWER(n2.label) LIKE '%shipped%' OR ` +
-		`LOWER(n2.label) LIKE '%resolved%' OR LOWER(n2.label) LIKE '%done%' OR LOWER(n2.label) LIKE '%closed%' OR ` +
-		`LOWER(n2.description) LIKE '%complete%' OR LOWER(n2.description) LIKE '%shipped%' OR ` +
-		`LOWER(n2.description) LIKE '%resolved%' OR LOWER(n2.description) LIKE '%done%' OR LOWER(n2.description) LIKE '%closed%')`
+	completionKWs := loadKeywordList(st, "drift_completion_keywords", []string{"complete", "shipped", "resolved", "done", "closed"})
+	completionSignals := "(" + buildLikeOr("n2.label", completionKWs) + " OR " + buildLikeOr("n2.description", completionKWs) + ")"
 	const phKindOrLabel = `(n.node_kind = 'goal' OR LOWER(n.label) LIKE '%story needed:%' OR ` +
 		`LOWER(n.label) LIKE '%todo:%' OR LOWER(n.label) LIKE '%placeholder:%')`
-	const phNoSelfSignal = `NOT (LOWER(n.label) LIKE '%complete%' OR LOWER(n.label) LIKE '%shipped%' OR ` +
-		`LOWER(n.label) LIKE '%resolved%' OR LOWER(n.label) LIKE '%done%' OR LOWER(n.label) LIKE '%closed%' OR ` +
-		`LOWER(n.description) LIKE '%complete%' OR LOWER(n.description) LIKE '%shipped%' OR ` +
-		`LOWER(n.description) LIKE '%resolved%' OR LOWER(n.description) LIKE '%done%' OR LOWER(n.description) LIKE '%closed%')`
-	const hasResolvingOutbound = `EXISTS (
+	phNoSelfSignal := "NOT (" + buildLikeOr("n.label", completionKWs) + " OR " + buildLikeOr("n.description", completionKWs) + ")"
+	hasResolvingOutbound := `EXISTS (
 		SELECT 1 FROM edges e7
 		JOIN nodes n2 ON n2.id = e7.to_node AND n2.archived_at IS NULL
 		WHERE e7.from_node = n.id
@@ -762,6 +754,7 @@ func (st *Store) FindPlaceholders(domain string, limit, staleIssueDays, staleGoa
 	}
 	domain = st.ResolveAlias(domain)
 
+	phKWs := loadKeywordList(st, "drift_placeholder_keywords", []string{"tbd", "todo", "fixme", "open question", "pending", "placeholder", "decide"})
 	query := `
 WITH edge_counts AS (
     SELECT node_id, COUNT(*) AS cnt
@@ -782,13 +775,7 @@ WHERE n.archived_at IS NULL
   AND (? = '' OR n.domain = ?)
   AND ec.cnt >= 1
   AND (
-        LOWER(n.label) LIKE '%tbd%'
-     OR LOWER(n.label) LIKE '%todo%'
-     OR LOWER(n.label) LIKE '%fixme%'
-     OR LOWER(n.label) LIKE '%open question%'
-     OR LOWER(n.label) LIKE '%pending%'
-     OR LOWER(n.label) LIKE '%placeholder%'
-     OR LOWER(n.label) LIKE '%decide%'
+    ` + buildLikeOr("n.label", phKWs) + `
      OR (n.node_kind = 'issue' AND n.occurred_at IS NULL
          AND CAST((julianday('now') - julianday(n.created_at)) AS INTEGER) > ?)
      OR (n.node_kind = 'goal'
@@ -822,7 +809,7 @@ LIMIT ?`
 		}
 		n.OccurredAt = nullTimeToPtr(occurredAt)
 		n.ArchivedAt = nullTimeToPtr(archivedAt)
-		reason := placeholderReason(n, ageDays, connCount)
+		reason := placeholderReason(n, ageDays, connCount, phKWs)
 		out = append(out, PlaceholderCandidate{Node: n, AgeDays: ageDays, ConnectionCount: connCount, Reason: reason})
 	}
 	if err := rows.Err(); err != nil {
@@ -834,9 +821,9 @@ LIMIT ?`
 	return out, nil
 }
 
-func placeholderReason(n Node, ageDays, connCount int) string {
+func placeholderReason(n Node, ageDays, connCount int, placeholderKWs []string) string {
 	label := strings.ToLower(n.Label)
-	for _, kw := range []string{"tbd", "todo", "fixme", "open question", "pending", "placeholder", "decide"} {
+	for _, kw := range placeholderKWs {
 		if strings.Contains(label, kw) {
 			return fmt.Sprintf("placeholder keyword %q in label, %d days old, %d connections", kw, ageDays, connCount)
 		}

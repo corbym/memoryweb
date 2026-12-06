@@ -1223,6 +1223,211 @@ func TestFindPlaceholders_Orphan(t *testing.T) {
 	}
 }
 
+// ── STORY-013: configurable keyword lists ─────────────────────────────────────
+
+// TestFindDrift_CustomSupersededKeywords: setting drift_superseded_keywords
+// replaces the English defaults for Rule 3 entirely — only the configured word
+// is matched; the former defaults no longer trigger.
+func TestFindDrift_CustomSupersededKeywords(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES('drift_superseded_keywords','["veraltet"]')`); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
+
+	domain := "kw-superseded"
+	custom := mustAddNode(t, s, "veraltet auth approach", domain)
+	english := mustAddNode(t, s, "old auth approach", domain)
+
+	candidates, err := s.FindDrift(domain, 100, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	ids := make(map[string]bool)
+	for _, c := range candidates {
+		ids[c.Node.ID] = true
+	}
+	if !ids[custom.ID] {
+		t.Errorf("node with custom keyword 'veraltet' should be flagged by Rule 3")
+	}
+	if ids[english.ID] {
+		t.Errorf("node with English default 'old' should NOT be flagged when custom keywords are set")
+	}
+}
+
+// TestFindDrift_DefaultSupersededKeywords_WhenConfigAbsent: without a config
+// entry the English defaults must still apply.
+func TestFindDrift_DefaultSupersededKeywords_WhenConfigAbsent(t *testing.T) {
+	s := newStore(t)
+	domain := "kw-superseded-default"
+	n := mustAddNode(t, s, "deprecated payment flow", domain)
+
+	candidates, err := s.FindDrift(domain, 100, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	for _, c := range candidates {
+		if c.Node.ID == n.ID {
+			return
+		}
+	}
+	t.Errorf("node with default keyword 'deprecated' should be flagged when no config key is set")
+}
+
+// TestFindDrift_CustomOpenQuestionKeywords: setting drift_open_question_keywords
+// replaces the English defaults for Rule 4 entirely.
+func TestFindDrift_CustomOpenQuestionKeywords(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "test.db")
+	s, err := db.New(dbPath)
+	if err != nil {
+		t.Fatalf("db.New: %v", err)
+	}
+	defer s.Close()
+
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES('drift_open_question_keywords','["klären"]')`); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
+
+	domain := "kw-openq"
+	custom, _ := s.AddNode("klären: service mesh approach", "desc", "why", domain, nil, "", "")
+	english, _ := s.AddNode("tbd: service mesh approach", "desc", "why", domain, nil, "", "")
+
+	// Backdate both nodes so they exceed the 30-day age filter.
+	rawDB, _ := sql.Open("sqlite3", dbPath)
+	defer rawDB.Close()
+	old := time.Now().UTC().AddDate(0, 0, -31).Format("2006-01-02T15:04:05Z")
+	rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id IN (?, ?)`, old, old, custom.ID, english.ID)
+	rawDB.Close()
+
+	candidates, err := s.FindDrift(domain, 100, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	ids := make(map[string]bool)
+	for _, c := range candidates {
+		ids[c.Node.ID] = true
+	}
+	if !ids[custom.ID] {
+		t.Errorf("node with custom keyword 'klären' should be flagged by Rule 4")
+	}
+	if ids[english.ID] {
+		t.Errorf("node with English default 'tbd' should NOT be flagged when custom keywords are set")
+	}
+}
+
+// TestFindDrift_CustomCompletionKeywords: setting drift_completion_keywords
+// replaces the English defaults for Rule 8's completion detection.
+func TestFindDrift_CustomCompletionKeywords(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES('drift_completion_keywords','["abgeschlossen"]')`); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
+
+	domain := "kw-completion"
+	goal := mustAddNodeWithKind(t, s, "Story needed: gateway work", domain, "goal")
+	customTarget := mustAddNode(t, s, "gateway work abgeschlossen", domain)
+	if _, err := s.AddEdge(goal.ID, customTarget.ID, "connects_to", "goal to custom"); err != nil {
+		t.Fatalf("AddEdge: %v", err)
+	}
+
+	goal2 := mustAddNodeWithKind(t, s, "Story needed: other work", domain, "goal")
+	englishTarget := mustAddNode(t, s, "other work done", domain)
+	if _, err := s.AddEdge(goal2.ID, englishTarget.ID, "connects_to", "goal to english"); err != nil {
+		t.Fatalf("AddEdge: %v", err)
+	}
+
+	candidates, err := s.FindDrift(domain, 100, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	ids := make(map[string]bool)
+	for _, c := range candidates {
+		ids[c.Node.ID] = true
+	}
+	if !ids[goal.ID] {
+		t.Errorf("goal connected to custom-keyword target should be flagged by Rule 8")
+	}
+	if ids[goal2.ID] {
+		t.Errorf("goal connected to English-default 'done' target should NOT be flagged when custom keywords are set")
+	}
+}
+
+// TestFindPlaceholders_CustomPlaceholderKeywords: setting drift_placeholder_keywords
+// replaces the English defaults for FindPlaceholders.
+func TestFindPlaceholders_CustomPlaceholderKeywords(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES('drift_placeholder_keywords','["zu erledigen"]')`); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
+
+	domain := "kw-placeholder"
+	custom := mustAddNode(t, s, "zu erledigen: auth redesign", domain)
+	english := mustAddNode(t, s, "tbd: auth redesign", domain)
+	anchor := mustAddNode(t, s, "auth service", domain)
+	s.AddEdge(custom.ID, anchor.ID, "connects_to", "")
+	s.AddEdge(english.ID, anchor.ID, "connects_to", "")
+
+	got, err := s.FindPlaceholders(domain, 10, 30, 60, nil)
+	if err != nil {
+		t.Fatalf("FindPlaceholders: %v", err)
+	}
+	ids := make(map[string]bool)
+	for _, c := range got {
+		ids[c.Node.ID] = true
+	}
+	if !ids[custom.ID] {
+		t.Errorf("node with custom keyword 'zu erledigen' should appear in placeholders")
+	}
+	if ids[english.ID] {
+		t.Errorf("node with English default 'tbd' should NOT appear when custom keywords are set")
+	}
+}
+
+// TestFindPlaceholders_DefaultPlaceholderKeywords_WhenConfigAbsent: without
+// config the English defaults must still apply.
+func TestFindPlaceholders_DefaultPlaceholderKeywords_WhenConfigAbsent(t *testing.T) {
+	s := newStore(t)
+	domain := "kw-placeholder-default"
+	n := mustAddNode(t, s, "fixme: broken retry logic", domain)
+	anchor := mustAddNode(t, s, "retry module", domain)
+	s.AddEdge(n.ID, anchor.ID, "connects_to", "")
+
+	got, err := s.FindPlaceholders(domain, 10, 30, 60, nil)
+	if err != nil {
+		t.Fatalf("FindPlaceholders: %v", err)
+	}
+	for _, c := range got {
+		if c.Node.ID == n.ID {
+			return
+		}
+	}
+	t.Errorf("node with default keyword 'fixme' should appear in placeholders when no config key is set")
+}
+
+// TestLifecycleStates_CustomResolvedPrefix: setting lifecycle_resolved_prefix
+// changes what label prefix marks a node as legacy-resolved.
+func TestLifecycleStates_CustomResolvedPrefix(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES('lifecycle_resolved_prefix','["ERLEDIGT"]')`); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
+
+	domain := "kw-resolved-prefix"
+	custom, _ := s.AddNode("ERLEDIGT: auth migration", "desc", "why", domain, nil, "", "decision")
+	english, _ := s.AddNode("RESOLVED: auth migration", "desc", "why", domain, nil, "", "decision")
+
+	states, err := s.LifecycleStates([]string{custom.ID, english.ID})
+	if err != nil {
+		t.Fatalf("LifecycleStates: %v", err)
+	}
+	if states[custom.ID] != db.LifecycleResolved {
+		t.Errorf("node with custom prefix 'ERLEDIGT' should be LifecycleResolved; got %q", states[custom.ID])
+	}
+	if states[english.ID] == db.LifecycleResolved {
+		t.Errorf("node with English default prefix 'RESOLVED' should NOT be LifecycleResolved when custom prefix is set; got %q", states[english.ID])
+	}
+}
+
 func TestFindPlaceholders_Archived(t *testing.T) {
 	s := newStore(t)
 	n := mustAddNode(t, s, "TODO: archived placeholder", "ph-archived")
