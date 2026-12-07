@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -215,5 +216,52 @@ func TestClearKeywordList_UnsetKey_NoError(t *testing.T) {
 	s := newStore(t)
 	if err := s.ClearKeywordList("lifecycle_resolved_prefix"); err != nil {
 		t.Errorf("clearing an unset key should succeed, got %v", err)
+	}
+}
+
+func TestGetKeywordList_InvalidStoredValue_ReturnsInvalidValueError(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.DB().Exec(`INSERT INTO config(key,value) VALUES('drift_placeholder_keywords','["wip"')`); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	values, isDefault, err := s.GetKeywordList("drift_placeholder_keywords")
+	var invalid *db.InvalidKeywordValueError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("expected InvalidKeywordValueError, got %v", err)
+	}
+	if invalid.Raw != `["wip"` {
+		t.Errorf("error should carry the stored raw value; got %q", invalid.Raw)
+	}
+	if !isDefault || len(values) == 0 || values[0] != "tbd" {
+		t.Errorf("defaults must still be returned alongside the error; got %q (isDefault=%v)", values, isDefault)
+	}
+
+	// The drift rules keep working on the defaults.
+	domain := "kw-invalid-stored"
+	english := mustAddNode(t, s, "tbd: auth redesign", domain)
+	anchor := mustAddNode(t, s, "auth service", domain)
+	s.AddEdge(english.ID, anchor.ID, "connects_to", "")
+	got, err := s.FindPlaceholders(domain, 10, 30, 60, nil)
+	if err != nil {
+		t.Fatalf("FindPlaceholders: %v", err)
+	}
+	if len(got) != 1 || got[0].Node.ID != english.ID {
+		t.Errorf("defaults must apply when the stored value is invalid; got %d placeholders", len(got))
+	}
+}
+
+func TestGetKeywordList_ReturnsCopyOfDefaults(t *testing.T) {
+	s := newStore(t)
+	first, _, err := s.GetKeywordList("drift_superseded_keywords")
+	if err != nil {
+		t.Fatalf("GetKeywordList: %v", err)
+	}
+	first[0] = "mutated"
+	second, _, err := s.GetKeywordList("drift_superseded_keywords")
+	if err != nil {
+		t.Fatalf("GetKeywordList: %v", err)
+	}
+	if second[0] != "old" {
+		t.Errorf("changing a returned list must not change the defaults; got %q", second[0])
 	}
 }

@@ -70,14 +70,30 @@ func keywordSetting(key string) (KeywordSetting, error) {
 	return KeywordSetting{}, fmt.Errorf("unknown keyword setting %q (valid keys: %s)", key, strings.Join(names, ", "))
 }
 
-// keywordDefaults returns the defaults for a known key, or nil for an unknown one.
+// keywordDefaults returns a copy of the defaults for a known key, or nil for
+// an unknown one. A copy, so no caller can change the registry in place.
 func keywordDefaults(key string) []string {
 	setting, err := keywordSetting(key)
 	if err != nil {
 		return nil
 	}
-	return setting.Defaults
+	return append([]string(nil), setting.Defaults...)
 }
+
+// InvalidKeywordValueError reports a stored keyword value that is not a valid
+// keyword list (for example, one written with raw SQL). The defaults apply
+// while it is stored; GetKeywordList returns them alongside this error.
+type InvalidKeywordValueError struct {
+	Key string
+	Raw string
+	Err error
+}
+
+func (e *InvalidKeywordValueError) Error() string {
+	return fmt.Sprintf("stored value for %s is invalid (%v); defaults apply: %s", e.Key, e.Err, e.Raw)
+}
+
+func (e *InvalidKeywordValueError) Unwrap() error { return e.Err }
 
 // parseKeywordList validates a keyword list value: it must be a JSON array of
 // strings with at least one non-blank entry. Blank entries are dropped,
@@ -95,23 +111,25 @@ func parseKeywordList(raw string) ([]string, error) {
 }
 
 // GetKeywordList returns the effective keyword list for key. isDefault is true
-// when no valid value is stored and the defaults apply.
+// when no valid value is stored and the defaults apply. When a value is
+// stored but invalid, it returns the defaults with isDefault=true and an
+// *InvalidKeywordValueError, so callers can show the bad row instead of
+// hiding it behind "(default)".
 func (st *Store) GetKeywordList(key string) (values []string, isDefault bool, err error) {
-	setting, err := keywordSetting(key)
-	if err != nil {
+	if _, err := keywordSetting(key); err != nil {
 		return nil, false, err
 	}
 	var raw string
 	err = st.db.QueryRow(`SELECT value FROM config WHERE key = ?`, key).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return setting.Defaults, true, nil
+		return keywordDefaults(key), true, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
 	list, parseErr := parseKeywordList(raw)
 	if parseErr != nil {
-		return setting.Defaults, true, nil
+		return keywordDefaults(key), true, &InvalidKeywordValueError{Key: key, Raw: raw, Err: parseErr}
 	}
 	return list, false, nil
 }
@@ -154,6 +172,7 @@ func (st *Store) ClearKeywordList(key string) error {
 func loadKeywordList(st *Store, key string) []string {
 	values, _, err := st.GetKeywordList(key)
 	if err != nil {
+		// Covers an invalid stored value and a failed read alike.
 		return keywordDefaults(key)
 	}
 	return values

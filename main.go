@@ -1744,20 +1744,26 @@ func runKeywordsCmd(store *db.Store, out io.Writer, args []string) error {
 }
 
 // keywordValueLine renders a key's effective value as a JSON array, prefixed
-// with "(default) " when no value is stored.
+// with "(default) " when no value is stored, or with the invalid stored value
+// when one is stored but cannot be used.
 func keywordValueLine(store *db.Store, key string) (string, error) {
 	values, isDefault, err := store.GetKeywordList(key)
-	if err != nil {
+	var invalid *db.InvalidKeywordValueError
+	if err != nil && !errors.As(err, &invalid) {
 		return "", err
 	}
-	encoded, err := json.Marshal(values)
-	if err != nil {
-		return "", err
+	encoded, marshalErr := json.Marshal(values)
+	if marshalErr != nil {
+		return "", marshalErr
 	}
-	if isDefault {
+	switch {
+	case invalid != nil:
+		return fmt.Sprintf("(invalid stored value %s, defaults apply) %s", invalid.Raw, encoded), nil
+	case isDefault:
 		return "(default) " + string(encoded), nil
+	default:
+		return string(encoded), nil
 	}
-	return string(encoded), nil
 }
 
 func mergeDomainsCmd() {

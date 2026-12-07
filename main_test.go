@@ -1640,6 +1640,9 @@ func TestRunDoctor_LatestTagInstalled_PassesModelCheck(t *testing.T) {
 // pulls the configured model when Ollama only has a longer-named model that
 // shares its prefix. A fake ollama binary on PATH records the pull.
 func TestSetupOllama_OnlyLongerNamedModelInstalled_PullsModel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a #!/bin/sh fake ollama binary, which exec.LookPath cannot find on Windows")
+	}
 	binDir := t.TempDir()
 	pullLog := filepath.Join(binDir, "pull.log")
 	script := "#!/bin/sh\nif [ \"$1\" = pull ]; then echo \"$2\" >> " + pullLog + "; fi\n"
@@ -1670,6 +1673,9 @@ func TestSetupOllama_OnlyLongerNamedModelInstalled_PullsModel(t *testing.T) {
 // TestSetupOllama_ModelInstalled_DoesNotPull verifies setup reports the model
 // ready, and runs no pull, when name:latest is already installed.
 func TestSetupOllama_ModelInstalled_DoesNotPull(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a #!/bin/sh fake ollama binary, which exec.LookPath cannot find on Windows")
+	}
 	binDir := t.TempDir()
 	pullLog := filepath.Join(binDir, "pull.log")
 	script := "#!/bin/sh\nif [ \"$1\" = pull ]; then echo \"$2\" >> " + pullLog + "; fi\n"
@@ -1911,6 +1917,22 @@ func TestRunKeywordsCmd_UsageErrors(t *testing.T) {
 		var buf bytes.Buffer
 		if err := runKeywordsCmd(store, &buf, args); err == nil {
 			t.Errorf("expected an error for args %q", args)
+		}
+	}
+}
+
+func TestRunKeywordsCmd_InvalidStoredValue_ShownAsInvalid(t *testing.T) {
+	store, _ := newTestStore(t)
+	if _, err := store.DB().Exec(`INSERT INTO config(key,value) VALUES('drift_placeholder_keywords','["wip"')`); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	for _, args := range [][]string{{"get", "drift_placeholder_keywords"}, nil} {
+		var buf bytes.Buffer
+		if err := runKeywordsCmd(store, &buf, args); err != nil {
+			t.Fatalf("runKeywordsCmd(%q): %v", args, err)
+		}
+		if !strings.Contains(buf.String(), `(invalid stored value ["wip", defaults apply) ["tbd"`) {
+			t.Errorf("args %q: expected the invalid stored value to be shown; got:\n%s", args, buf.String())
 		}
 	}
 }

@@ -418,7 +418,9 @@ Unlinked memories either need connecting or archiving. If you can't remember why
 
 The stale check finds some candidates by matching words in labels and descriptions. For example, a label that contains "deprecated" is flagged as possibly superseded. The default words are English. You can replace them for one database, for example to file in another language or to stop a word from causing false positives.
 
-Matching is case-insensitive and matches any part of a word. So `old` also matches "threshold", and `decide` also matches "decides". If a short default word causes false positives, set the list without it.
+For the `drift_*` keys, matching ignores case for the letters A–Z only. Other letters (for example `Ü` or `É`) must be in the same case as in the label, so enter non-ASCII keywords in the case your labels use, or list both forms (`["überholt", "Überholt"]`).
+
+Most keys match any part of a word. So `old` also matches "threshold", and `decide` also matches "decides". If a short default word causes false positives, set the list without it. `lifecycle_resolved_prefix` is the exception: it matches only at the start of a label, and it ignores case for all letters.
 
 Use the `keywords` subcommand. It reads and writes the database you point it at (`--db`, or the default database):
 
@@ -437,7 +439,7 @@ Each value is a JSON array of strings with at least one non-blank entry. An inva
 | `drift_open_question_keywords` | Labels or descriptions treated as open questions. These are flagged when not revised for 30 days. | `["open question", "unresolved", "tbd", "todo"]` |
 | `drift_completion_keywords` | Words in a connected memory that signal a placeholder is now done | `["complete", "shipped", "resolved", "done", "closed"]` |
 | `drift_placeholder_keywords` | Labels treated as placeholders | `["tbd", "todo", "fixme", "open question", "pending", "placeholder", "decide"]` |
-| `lifecycle_resolved_prefix` | Label prefixes that mark a memory as resolved (legacy marker) | `["RESOLVED"]` |
+| `lifecycle_resolved_prefix` | Label prefixes that mark a memory as resolved (legacy marker). Matched only at the start of the label. | `["RESOLVED"]` |
 
 Example: stop "threshold" from being flagged as superseded, and add a German word:
 
