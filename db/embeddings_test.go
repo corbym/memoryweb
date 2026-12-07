@@ -965,3 +965,35 @@ func TestEmbed_Returns401Error(t *testing.T) {
 		t.Errorf("error should mention status 401; got: %v", err)
 	}
 }
+
+// TestOllamaModelInstalled pins the rule that decides whether the configured
+// embedding model is among the names Ollama reports (GET /api/tags). A model
+// with a longer name that shares the configured name as a prefix (for example
+// snowflake-arctic-embed-large) must not count as installed: Ollama would
+// still refuse every embed call for the configured model.
+func TestOllamaModelInstalled(t *testing.T) {
+	cases := []struct {
+		name      string
+		model     string
+		installed []string
+		want      bool
+	}{
+		{"bare name matches :latest", "snowflake-arctic-embed", []string{"snowflake-arctic-embed:latest"}, true},
+		{"bare name does not match a longer name", "snowflake-arctic-embed", []string{"snowflake-arctic-embed-large:latest"}, false},
+		{"exact name:tag matches", "snowflake-arctic-embed:335m", []string{"snowflake-arctic-embed:335m"}, true},
+		{"name:tag does not match another tag", "snowflake-arctic-embed:335m", []string{"snowflake-arctic-embed:latest"}, false},
+		{"suffix of an installed name does not match", "arctic-embed", []string{"snowflake-arctic-embed:latest"}, false},
+		{"bare name does not match a non-latest tag", "snowflake-arctic-embed", []string{"snowflake-arctic-embed:335m"}, false},
+		{"name:latest matches an untagged installed name", "snowflake-arctic-embed:latest", []string{"snowflake-arctic-embed"}, true},
+		{"match found among several names", "snowflake-arctic-embed", []string{"llama3:latest", "snowflake-arctic-embed-large:latest", "snowflake-arctic-embed:latest"}, true},
+		{"namespaced model with tag", "acme/embedder", []string{"acme/embedder:latest"}, true},
+		{"empty list", "snowflake-arctic-embed", nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := db.OllamaModelInstalled(tc.installed, tc.model); got != tc.want {
+				t.Errorf("OllamaModelInstalled(%q, %q) = %v, want %v", tc.installed, tc.model, got, tc.want)
+			}
+		})
+	}
+}

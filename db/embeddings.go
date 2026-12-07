@@ -100,6 +100,37 @@ func ollamaHost() string {
 // resolves to.
 func OllamaHost() string { return ollamaHost() }
 
+// OllamaModelInstalled reports whether model is among the model names Ollama
+// reports (GET /api/tags, or the first column of `ollama list`). Those names
+// always carry a tag, for example "snowflake-arctic-embed:latest".
+//
+// The match is exact after tag normalisation: a model given without a tag
+// means name:latest, which is how Ollama itself resolves it. A plain prefix
+// match is wrong because a different model can share the configured name as
+// a prefix (snowflake-arctic-embed-large), and a bare name does not match a
+// non-latest tag (snowflake-arctic-embed:335m), because Ollama would not serve
+// it for the bare name either.
+func OllamaModelInstalled(installed []string, model string) bool {
+	want := withDefaultOllamaTag(model)
+	for _, name := range installed {
+		if withDefaultOllamaTag(name) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// withDefaultOllamaTag appends ":latest" to an Ollama model reference that has
+// no tag. The tag is the part after a colon in the final path segment, so a
+// registry host with a port (host:5000/name) is not mistaken for a tag.
+func withDefaultOllamaTag(ref string) string {
+	lastSegment := ref[strings.LastIndex(ref, "/")+1:]
+	if strings.Contains(lastSegment, ":") {
+		return ref
+	}
+	return ref + ":latest"
+}
+
 // normalizeOllamaHost parses v into a canonical "scheme://host:port" form.
 // Adds an "http://" scheme when none is present (OLLAMA_HOST may be given
 // bare, as the ollama CLI itself accepts), defaults the port to 11434 when

@@ -307,6 +307,14 @@ memoryweb merge-domains --source <domain> --target <domain> [--dry-run]
 - Detects label collisions between the two domains — reported as warnings, not blocking
 - Automatically creates an alias from source → target
 
+The `keywords` subcommand reads, sets and clears the keyword lists that the stale check (`audit(mode=stale)`) uses to spot superseded labels, open questions, placeholders and completion. The lists are stored in the database. Each value is a JSON array of strings; clearing a key restores the English defaults. See [Tuning the stale-check keywords](docs/user-guide.md#tuning-the-stale-check-keywords) for the keys and defaults.
+
+```bash
+memoryweb keywords [--db <path>]                                        # list keys, purposes and values
+memoryweb keywords set drift_placeholder_keywords '["tbd", "fixme"]'    # replace one list
+memoryweb keywords clear drift_placeholder_keywords                     # restore the defaults
+```
+
 The `backup` subcommand writes a consistent standalone snapshot of the database using `VACUUM INTO`:
 
 ```bash

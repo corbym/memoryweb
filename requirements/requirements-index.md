@@ -26,6 +26,8 @@
 | Story | Title | Status | Type |
 |-------|-------|--------|------|
 | [STORY-008](./epic-004-cli-database-tooling/story-008.md) | memoryweb import — cross-database merge CLI command | done | feature |
+| [STORY-024](./epic-004-cli-database-tooling/story-024.md) | Embedding model check: a longer-named model with the same prefix must not count as installed | done | bug |
+| [STORY-025](./epic-004-cli-database-tooling/story-025.md) | memoryweb keywords — CLI to read, set and clear the drift/lifecycle keyword lists | done | feature |
 
 ## EPIC-005: Issue #41 — Core correctness fixes — `draft`
 
@@ -45,3 +47,6 @@
 | [STORY-020](./epic-005-issue-41-core-correctness-fixes/story-020.md) | Add review_after field to nodes — schema, remember, revise parameters | draft | feature |
 | [STORY-021](./epic-005-issue-41-core-correctness-fixes/story-021.md) | Drift rule: flag nodes past their review_after date in audit(mode=stale) and stale_count | draft | feature |
 | [STORY-022](./epic-005-issue-41-core-correctness-fixes/story-022.md) | revise(verified=true) — record in-place verification without content change | draft | feature |
+| [STORY-023](./epic-005-issue-41-core-correctness-fixes/story-023.md) | Staleness clock: open-question rule ignores occurred_at so a revise always restarts it | done | bug |
+| [STORY-026](./epic-005-issue-41-core-correctness-fixes/story-026.md) | audit(mode=stale) node_kind filter is not applied to the placeholders section | draft | bug |
+| [STORY-027](./epic-005-issue-41-core-correctness-fixes/story-027.md) | Drift keyword matching: word-boundary instead of substring | draft | feature |

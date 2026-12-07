@@ -251,9 +251,10 @@ type DriftCandidate struct {
 //  2. Shadow domain: live node filed under a registered alias name (unreachable by
 //     domain-scoped reads) — runs early so limit truncation does not hide data-loss rows.
 //  3. Superseded label: contains drift_superseded_keywords (default: "old", "deprecated", "replaced", "legacy", "previous").
-//  4. Stale open question: contains drift_open_question_keywords and is older than 30 days.
+//  4. Stale open question: contains drift_open_question_keywords and not revised
+//     (COALESCE(updated_at, created_at)) for 30 days. occurred_at is ignored.
 //  5. Duplicate label: identical lowercased label in the same domain.
-//  6. Transient node older than 7 days.
+//  6. Transient node not revised (COALESCE(updated_at, created_at)) for 7 days.
 //  7. Standing node with fewer than 2 inbound edges and older than 30 days.
 //  8. Connected placeholder whose target label/description contains drift_completion_keywords.
 func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, memoryID string, depth int) ([]DriftCandidate, error) {
@@ -396,7 +397,7 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 	}
 
 	// ── Rule 3: superseded labels ─────────────────────────────────────────────
-	supersededKW := buildLikeOr("label", loadKeywordList(st, "drift_superseded_keywords", []string{"old", "deprecated", "replaced", "legacy", "previous"}))
+	supersededKW := buildLikeOr("label", loadKeywordList(st, "drift_superseded_keywords"))
 	var rows2 *sql.Rows
 	if domain != "" {
 		rows2, err = st.db.Query(
@@ -425,20 +426,22 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 
 	// ── Rule 4: stale open questions ──────────────────────────────────────────
 	cutoff30 := time.Now().UTC().AddDate(0, 0, -30)
-	openQKWs := loadKeywordList(st, "drift_open_question_keywords", []string{"open question", "unresolved", "tbd", "todo"})
+	openQKWs := loadKeywordList(st, "drift_open_question_keywords")
 	staleKW := "(" + buildLikeOr("label", openQKWs) + " OR " + buildLikeOr("description", openQKWs) + ")"
-	const ageFilter = `((occurred_at IS NOT NULL AND occurred_at < ?) OR (occurred_at IS NULL AND COALESCE(updated_at, created_at) < ?))`
+	// The clock is the last revision (or creation), never occurred_at: a
+	// revise restarts it (STORY-012, completed for occurred_at by STORY-023).
+	const ageFilter = `COALESCE(updated_at, created_at) < ?`
 	var rows3 *sql.Rows
 	if domain != "" {
 		rows3, err = st.db.Query(
 			`SELECT id, label, description, why_matters, domain, created_at, updated_at, occurred_at, archived_at, tags, node_kind `+
 				`FROM nodes WHERE archived_at IS NULL AND domain = ? AND `+staleKW+` AND `+ageFilter,
-			domain, cutoff30, cutoff30)
+			domain, cutoff30)
 	} else {
 		rows3, err = st.db.Query(
 			`SELECT id, label, description, why_matters, domain, created_at, updated_at, occurred_at, archived_at, tags, node_kind `+
 				`FROM nodes WHERE archived_at IS NULL AND `+staleKW+` AND `+ageFilter,
-			cutoff30, cutoff30)
+			cutoff30)
 	}
 	if err != nil {
 		return nil, err
@@ -575,7 +578,7 @@ func (st *Store) FindDrift(domain string, limit int, tags, nodeKinds []string, m
 	//   b) Has at least one outbound edge (connects_to OR led_to) to a node whose
 	//      label OR description contains a completion signal
 	//   c) The placeholder node's own label/description does NOT itself contain a completion signal
-	completionKWs := loadKeywordList(st, "drift_completion_keywords", []string{"complete", "shipped", "resolved", "done", "closed"})
+	completionKWs := loadKeywordList(st, "drift_completion_keywords")
 	completionSignals := "(" + buildLikeOr("n2.label", completionKWs) + " OR " + buildLikeOr("n2.description", completionKWs) + ")"
 	const phKindOrLabel = `(n.node_kind = 'goal' OR LOWER(n.label) LIKE '%story needed:%' OR ` +
 		`LOWER(n.label) LIKE '%todo:%' OR LOWER(n.label) LIKE '%placeholder:%')`
@@ -754,7 +757,7 @@ func (st *Store) FindPlaceholders(domain string, limit, staleIssueDays, staleGoa
 	}
 	domain = st.ResolveAlias(domain)
 
-	phKWs := loadKeywordList(st, "drift_placeholder_keywords", []string{"tbd", "todo", "fixme", "open question", "pending", "placeholder", "decide"})
+	phKWs := loadKeywordList(st, "drift_placeholder_keywords")
 	query := `
 WITH edge_counts AS (
     SELECT node_id, COUNT(*) AS cnt

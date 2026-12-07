@@ -2041,3 +2041,109 @@ func TestFindDrift_ConnectedStale_LiveNeighbourExcluded(t *testing.T) {
 		}
 	}
 }
+
+// setOpenQuestionTimestamps opens the store's file directly and sets the
+// occurred_at and updated_at columns of one node. created_at is set to the
+// older of the two so the row stays internally consistent.
+func setOpenQuestionTimestamps(t *testing.T, dbPath, nodeID string, occurredAt, updatedAt time.Time) {
+	t.Helper()
+	rawDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	defer rawDB.Close()
+	createdAt := updatedAt
+	if occurredAt.Before(createdAt) {
+		createdAt = occurredAt
+	}
+	const layout = "2006-01-02T15:04:05Z"
+	if _, err := rawDB.Exec(`UPDATE nodes SET occurred_at = ?, created_at = ?, updated_at = ? WHERE id = ?`,
+		occurredAt.Format(layout), createdAt.Format(layout), updatedAt.Format(layout), nodeID); err != nil {
+		t.Fatalf("set timestamps: %v", err)
+	}
+}
+
+// findDriftHasOpenQuestion reports whether FindDrift flags nodeID as a stale
+// open question in the given domain.
+func findDriftHasOpenQuestion(t *testing.T, s *db.Store, domain, nodeID string) bool {
+	t.Helper()
+	candidates, err := s.FindDrift(domain, 50, nil, nil, "", 2)
+	if err != nil {
+		t.Fatalf("FindDrift: %v", err)
+	}
+	for _, c := range candidates {
+		if c.Node.ID == nodeID && strings.Contains(c.Reason, "open question") {
+			return true
+		}
+	}
+	return false
+}
+
+// TestFindDrift_OpenQuestion_OldOccurredAt_RevisedToday_NotFlagged closes the
+// STORY-012 gap for nodes with occurred_at set (STORY-023, Option A): a revise
+// restarts the open-question clock whatever occurred_at says.
+func TestFindDrift_OpenQuestion_OldOccurredAt_RevisedToday_NotFlagged(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	s, err := db.New(dbPath)
+	if err != nil {
+		t.Fatalf("db.New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	n, err := s.AddNode("open question: which queue to adopt", "d", "w", "oq-occurred-revised", nil, "", "")
+	if err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+	now := time.Now().UTC()
+	setOpenQuestionTimestamps(t, dbPath, n.ID, now.AddDate(0, 0, -60), now)
+
+	if findDriftHasOpenQuestion(t, s, "oq-occurred-revised", n.ID) {
+		t.Error("open question with occurred_at 60 days ago but revised today must not be flagged stale")
+	}
+}
+
+// TestFindDrift_OpenQuestion_OldOccurredAt_NotRevised_Flagged verifies the
+// open-question rule still fires when the node has not been revised for more
+// than 30 days and occurred_at is also old.
+func TestFindDrift_OpenQuestion_OldOccurredAt_NotRevised_Flagged(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	s, err := db.New(dbPath)
+	if err != nil {
+		t.Fatalf("db.New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	n, err := s.AddNode("open question: which queue to adopt", "d", "w", "oq-occurred-unrevised", nil, "", "")
+	if err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+	old := time.Now().UTC().AddDate(0, 0, -60)
+	setOpenQuestionTimestamps(t, dbPath, n.ID, old, old)
+
+	if !findDriftHasOpenQuestion(t, s, "oq-occurred-unrevised", n.ID) {
+		t.Error("open question not revised for 60 days must be flagged stale")
+	}
+}
+
+// TestFindDrift_OpenQuestion_RecentOccurredAt_NotRevised_Flagged pins Option A:
+// occurred_at plays no part in the open-question rule. A recent occurred_at
+// does not keep a node quiet when it has not been revised for 30 days.
+func TestFindDrift_OpenQuestion_RecentOccurredAt_NotRevised_Flagged(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	s, err := db.New(dbPath)
+	if err != nil {
+		t.Fatalf("db.New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	n, err := s.AddNode("open question: which queue to adopt", "d", "w", "oq-occurred-recent", nil, "", "")
+	if err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+	now := time.Now().UTC()
+	setOpenQuestionTimestamps(t, dbPath, n.ID, now.AddDate(0, 0, 10), now.AddDate(0, 0, -60))
+
+	if !findDriftHasOpenQuestion(t, s, "oq-occurred-recent", n.ID) {
+		t.Error("open question not revised for 60 days must be flagged stale even with a future occurred_at")
+	}
+}

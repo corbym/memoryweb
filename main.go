@@ -15,7 +15,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -71,6 +70,7 @@ func main() {
 			fmt.Fprintln(os.Stdout, "  setup          Install Claude Code hooks and configure desktop MCP clients")
 			fmt.Fprintln(os.Stdout, "  install-skill  Install the memoryweb agent skill to ~/.claude/skills/memoryweb/SKILL.md")
 			fmt.Fprintln(os.Stdout, "  options        View or set hook behaviour options")
+			fmt.Fprintln(os.Stdout, "  keywords       View, set or clear the drift and lifecycle keyword lists")
 			fmt.Fprintln(os.Stdout, "  doctor         Run diagnostic checks on the installation")
 			fmt.Fprintln(os.Stdout, "  dream          Print a digest of recent nodes and drift candidates")
 			fmt.Fprintln(os.Stdout, "  search         Search nodes and print lean results (for scripting / hooks)")
@@ -105,6 +105,9 @@ func main() {
 		case "options":
 			optionsCmd()
 			return
+		case "keywords":
+			keywordsCmd()
+			return
 		case "doctor":
 			doctorCmd()
 			return
@@ -125,7 +128,7 @@ func main() {
 			return
 		default:
 			fmt.Fprintf(os.Stderr, "memoryweb: unknown subcommand %q\n\n", os.Args[1])
-			fmt.Fprintln(os.Stderr, "Subcommands: setup, install-skill, options, doctor, dream, search, backfill, merge-domains, backup, import, purge, stats, version")
+			fmt.Fprintln(os.Stderr, "Subcommands: setup, install-skill, options, keywords, doctor, dream, search, backfill, merge-domains, backup, import, purge, stats, version")
 			fmt.Fprintln(os.Stderr, "Run 'memoryweb --help' for usage.")
 			os.Exit(1)
 		}
@@ -907,11 +910,11 @@ func setupOllama(out io.Writer, in *bufio.Reader, dryRun bool) error {
 		return err
 	}
 
-	// Check if the model is pulled.
+	// Check if the model is pulled. Reuse the HTTP model list doctor uses so
+	// both commands apply the same match rule (db.OllamaModelInstalled).
 	model := db.EmbeddingModel()
-	listCmd := exec.Command("ollama", "list")
-	listOut, err := listCmd.Output()
-	if err != nil || !strings.Contains(string(listOut), model) {
+	names, err := ollamaModelNames(5 * time.Second)
+	if err != nil || !db.OllamaModelInstalled(names, model) {
 		if dryRun {
 			fmt.Fprintf(out, "[dry-run] %s not found — would pull automatically\n", model)
 			return nil
@@ -1410,7 +1413,7 @@ func runDoctor(store *db.Store, out io.Writer, dbPath, home string, jsonMode boo
 
 	if ollamaServerOK {
 		model := db.EmbeddingModel()
-		if names, err := ollamaModelNames(2 * time.Second); err == nil && slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, model) }) {
+		if names, err := ollamaModelNames(2 * time.Second); err == nil && db.OllamaModelInstalled(names, model) {
 			add("Ollama model", "ok", model+" ready")
 		} else if errors.Is(err, errOllamaUnauthorized) {
 			add("Ollama model", "fail", "authentication failed (401) — set MEMORYWEB_OLLAMA_API_KEY or OLLAMA_API_KEY")
@@ -1650,6 +1653,119 @@ func checkLatestRelease() (string, error) {
 }
 
 // mergeDomainsCmd implements the "memoryweb merge-domains" subcommand.
+const keywordsUsage = `Usage: memoryweb keywords [--db <path>] [list | get <key> | set <key> <json-array> | clear <key>]`
+
+// keywordsCmd implements "memoryweb keywords": read, set and clear the
+// drift/lifecycle keyword lists stored in the database's config table
+// (STORY-025). Unlike "options", these live in the database, because they
+// change what audit(mode=stale) reports for that database.
+func keywordsCmd() {
+	flags := flag.NewFlagSet("keywords", flag.ExitOnError)
+	dbFlag := flags.String("db", resolveDBPath(), "path to the SQLite database file")
+	flags.Usage = func() {
+		fmt.Fprintln(os.Stderr, keywordsUsage)
+		fmt.Fprintln(os.Stderr, "")
+		fmt.Fprintln(os.Stderr, "Each value is a JSON array of strings. Matching is case-insensitive substring")
+		fmt.Fprintln(os.Stderr, "matching. Clearing a key restores the built-in defaults.")
+		fmt.Fprintln(os.Stderr, "")
+		flags.PrintDefaults()
+	}
+	flags.Parse(os.Args[2:]) //nolint:errcheck // ExitOnError handles the error
+
+	store, err := db.New(*dbFlag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: open database: %v\n", err)
+		os.Exit(1)
+	}
+	runErr := runKeywordsCmd(store, os.Stdout, flags.Args())
+	if err := store.Close(); err != nil {
+		log.Printf("[memoryweb] store close: %v", err)
+	}
+	if runErr != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", runErr)
+		os.Exit(1)
+	}
+}
+
+// runKeywordsCmd runs one keywords action against store and writes the result to out.
+func runKeywordsCmd(store *db.Store, out io.Writer, args []string) error {
+	action := "list"
+	if len(args) > 0 {
+		action = args[0]
+	}
+	switch action {
+	case "list":
+		if len(args) > 1 {
+			return fmt.Errorf("'keywords list' takes no arguments\n%s", keywordsUsage)
+		}
+		for _, setting := range db.KeywordSettings() {
+			line, err := keywordValueLine(store, setting.Key)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "%s\n  %s\n  %s\n", setting.Key, setting.Description, line)
+		}
+		return nil
+	case "get":
+		if len(args) != 2 {
+			return fmt.Errorf("'keywords get' requires a key\n%s", keywordsUsage)
+		}
+		line, err := keywordValueLine(store, args[1])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, line)
+		return nil
+	case "set":
+		if len(args) != 3 {
+			return fmt.Errorf("'keywords set' requires a key and a JSON array value\n%s", keywordsUsage)
+		}
+		if err := store.SetKeywordList(args[1], args[2]); err != nil {
+			return err
+		}
+		line, err := keywordValueLine(store, args[1])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s set to %s\n", args[1], line)
+		return nil
+	case "clear":
+		if len(args) != 2 {
+			return fmt.Errorf("'keywords clear' requires a key\n%s", keywordsUsage)
+		}
+		if err := store.ClearKeywordList(args[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s cleared; defaults apply\n", args[1])
+		return nil
+	default:
+		return fmt.Errorf("unknown keywords action %q\n%s", action, keywordsUsage)
+	}
+}
+
+// keywordValueLine renders a key's effective value as a JSON array, prefixed
+// with "(default) " when no value is stored, or with the invalid stored value
+// when one is stored but cannot be used.
+func keywordValueLine(store *db.Store, key string) (string, error) {
+	values, isDefault, err := store.GetKeywordList(key)
+	var invalid *db.InvalidKeywordValueError
+	if err != nil && !errors.As(err, &invalid) {
+		return "", err
+	}
+	encoded, marshalErr := json.Marshal(values)
+	if marshalErr != nil {
+		return "", marshalErr
+	}
+	switch {
+	case invalid != nil:
+		return fmt.Sprintf("(invalid stored value %s, defaults apply) %s", invalid.Raw, encoded), nil
+	case isDefault:
+		return "(default) " + string(encoded), nil
+	default:
+		return string(encoded), nil
+	}
+}
+
 func mergeDomainsCmd() {
 	flags := flag.NewFlagSet("merge-domains", flag.ExitOnError)
 	dbFlag := flags.String("db", resolveDBPath(), "path to the SQLite database file")

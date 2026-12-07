@@ -20,3 +20,6 @@ Five bugs and design gaps filed by Fable 2 in GitHub issue #41. In priority orde
 - [ ] [STORY-020](story-020.md) — Add review_after field to nodes — schema, remember, revise parameters
 - [ ] [STORY-021](story-021.md) — Drift rule: flag nodes past their review_after date in audit(mode=stale) and stale_count
 - [ ] [STORY-022](story-022.md) — revise(verified=true) — record in-place verification without content change
+- [x] [STORY-023](story-023.md) — Staleness clock: open-question rule ignores occurred_at so a revise always restarts it
+- [ ] [STORY-026](story-026.md) — audit(mode=stale) node_kind filter is not applied to the placeholders section
+- [ ] [STORY-027](story-027.md) — Drift keyword matching: word-boundary instead of substring
