@@ -37,6 +37,7 @@ db/timeline.go        RecentChanges(Scoped), Timeline, GetHistoryForMemoryID
 db/significance.go    GetSignificance and its memory_id/tags variants
 db/audit.go           FindDrift/CountStaleDrift/FindDisconnected
 db/domains.go         Alias CRUD, RenameDomain, MergeDomains, ListDomains
+db/keywords.go        KeywordSettings registry (drift/lifecycle keyword keys + defaults), Get/Set/ClearKeywordList, loadKeywordList
 db/purge.go           Purge — the one hard-delete path; CLI-only, never an MCP tool, kept visually separate
 db/util.go            slug(), shortID(), tagFilter, scanNodeRow(s), and the generic helpers below
 

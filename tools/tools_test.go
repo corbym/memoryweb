@@ -36,12 +36,11 @@ func ollamaRunning(t *testing.T) bool {
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return false
 	}
+	names := make([]string, 0, len(body.Models))
 	for _, m := range body.Models {
-		if strings.HasPrefix(m.Name, db.EmbeddingModel()) {
-			return true
-		}
+		names = append(names, m.Name)
 	}
-	return false
+	return db.OllamaModelInstalled(names, db.EmbeddingModel())
 }
 
 // disableOllama sets MEMORYWEB_OLLAMA_ENDPOINT=disabled for the duration of

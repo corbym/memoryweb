@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -1579,6 +1580,125 @@ func TestRunDoctor_RemoteOllamaHost(t *testing.T) {
 	}
 }
 
+// TestRunDoctor_OnlyLongerNamedModelInstalled_FailsModelCheck verifies that
+// doctor does not report the configured embedding model as ready when Ollama
+// only has a different model whose name starts with the configured name
+// (snowflake-arctic-embed-large for snowflake-arctic-embed). Embedding calls
+// fail in that state, so doctor must say so.
+func TestRunDoctor_OnlyLongerNamedModelInstalled_FailsModelCheck(t *testing.T) {
+	store, dbPath := newTestStore(t)
+	home := t.TempDir()
+
+	t.Setenv("MEMORYWEB_EMBED_MODEL", "snowflake-arctic-embed")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/tags" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"models": []map[string]string{{"name": "snowflake-arctic-embed-large:latest"}},
+		})
+	}))
+	defer srv.Close()
+	t.Setenv("OLLAMA_HOST", srv.URL)
+
+	var buf bytes.Buffer
+	runDoctor(store, &buf, dbPath, home, false)
+	out := buf.String()
+
+	if !regexp.MustCompile(`\[✗\] Ollama model:\s+snowflake-arctic-embed not found — run: ollama pull snowflake-arctic-embed`).MatchString(out) {
+		t.Errorf("expected the model check to fail with pull guidance; got:\n%s", out)
+	}
+	if strings.Contains(out, "snowflake-arctic-embed ready") {
+		t.Errorf("a longer-named model must not satisfy the check; got:\n%s", out)
+	}
+}
+
+// TestRunDoctor_LatestTagInstalled_PassesModelCheck verifies the bare
+// configured name is satisfied by the name:latest entry Ollama reports.
+func TestRunDoctor_LatestTagInstalled_PassesModelCheck(t *testing.T) {
+	store, dbPath := newTestStore(t)
+	home := t.TempDir()
+
+	t.Setenv("MEMORYWEB_EMBED_MODEL", "snowflake-arctic-embed")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"models": []map[string]string{{"name": "snowflake-arctic-embed:latest"}},
+		})
+	}))
+	defer srv.Close()
+	t.Setenv("OLLAMA_HOST", srv.URL)
+
+	var buf bytes.Buffer
+	runDoctor(store, &buf, dbPath, home, false)
+	if out := buf.String(); !regexp.MustCompile(`\[✓\] Ollama model:\s+snowflake-arctic-embed ready`).MatchString(out) {
+		t.Errorf("expected the model check to pass for name:latest; got:\n%s", out)
+	}
+}
+
+// TestSetupOllama_OnlyLongerNamedModelInstalled_PullsModel verifies setup
+// pulls the configured model when Ollama only has a longer-named model that
+// shares its prefix. A fake ollama binary on PATH records the pull.
+func TestSetupOllama_OnlyLongerNamedModelInstalled_PullsModel(t *testing.T) {
+	binDir := t.TempDir()
+	pullLog := filepath.Join(binDir, "pull.log")
+	script := "#!/bin/sh\nif [ \"$1\" = pull ]; then echo \"$2\" >> " + pullLog + "; fi\n"
+	if err := os.WriteFile(filepath.Join(binDir, "ollama"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake ollama: %v", err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	t.Setenv("MEMORYWEB_EMBED_MODEL", "snowflake-arctic-embed")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"models": []map[string]string{{"name": "snowflake-arctic-embed-large:latest"}},
+		})
+	}))
+	defer srv.Close()
+	t.Setenv("OLLAMA_HOST", srv.URL)
+
+	var buf bytes.Buffer
+	if err := setupOllama(&buf, bufio.NewReader(strings.NewReader("")), false); err != nil {
+		t.Fatalf("setupOllama: %v", err)
+	}
+	pulled, _ := os.ReadFile(pullLog)
+	if strings.TrimSpace(string(pulled)) != "snowflake-arctic-embed" {
+		t.Errorf("expected setup to pull snowflake-arctic-embed; pull log %q; output:\n%s", pulled, buf.String())
+	}
+}
+
+// TestSetupOllama_ModelInstalled_DoesNotPull verifies setup reports the model
+// ready, and runs no pull, when name:latest is already installed.
+func TestSetupOllama_ModelInstalled_DoesNotPull(t *testing.T) {
+	binDir := t.TempDir()
+	pullLog := filepath.Join(binDir, "pull.log")
+	script := "#!/bin/sh\nif [ \"$1\" = pull ]; then echo \"$2\" >> " + pullLog + "; fi\n"
+	if err := os.WriteFile(filepath.Join(binDir, "ollama"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake ollama: %v", err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	t.Setenv("MEMORYWEB_EMBED_MODEL", "snowflake-arctic-embed")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"models": []map[string]string{{"name": "snowflake-arctic-embed:latest"}},
+		})
+	}))
+	defer srv.Close()
+	t.Setenv("OLLAMA_HOST", srv.URL)
+
+	var buf bytes.Buffer
+	if err := setupOllama(&buf, bufio.NewReader(strings.NewReader("")), false); err != nil {
+		t.Fatalf("setupOllama: %v", err)
+	}
+	if _, err := os.Stat(pullLog); err == nil {
+		t.Errorf("setup must not pull an installed model; output:\n%s", buf.String())
+	}
+	if !strings.Contains(buf.String(), "snowflake-arctic-embed is ready") {
+		t.Errorf("expected ready message; got:\n%s", buf.String())
+	}
+}
+
 func TestRunDoctor_AuthGatewayOllama(t *testing.T) {
 	store, dbPath := newTestStore(t)
 	home := t.TempDir()
@@ -1709,4 +1829,88 @@ func TestRunBackfill_FailureMessages(t *testing.T) {
 			t.Errorf("expected unreachable message; got:\n%s", out)
 		}
 	})
+}
+
+// ── keywords subcommand ──────────────────────────────────────────────────────
+
+func TestRunKeywordsCmd_ListShowsEveryKeyWithDefaults(t *testing.T) {
+	store, _ := newTestStore(t)
+	var buf bytes.Buffer
+	if err := runKeywordsCmd(store, &buf, nil); err != nil {
+		t.Fatalf("runKeywordsCmd: %v", err)
+	}
+	out := buf.String()
+	for _, setting := range db.KeywordSettings() {
+		if !strings.Contains(out, setting.Key) {
+			t.Errorf("list output missing %s:\n%s", setting.Key, out)
+		}
+	}
+	if !strings.Contains(out, `(default) ["tbd","todo","fixme","open question","pending","placeholder","decide"]`) {
+		t.Errorf("list output should show the default placeholder keywords:\n%s", out)
+	}
+}
+
+func TestRunKeywordsCmd_SetGetClear_RoundTrip(t *testing.T) {
+	store, _ := newTestStore(t)
+	var buf bytes.Buffer
+	if err := runKeywordsCmd(store, &buf, []string{"set", "drift_placeholder_keywords", `["wip", "zu erledigen"]`}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+
+	buf.Reset()
+	if err := runKeywordsCmd(store, &buf, []string{"get", "drift_placeholder_keywords"}); err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got := strings.TrimSpace(buf.String()); got != `["wip","zu erledigen"]` {
+		t.Errorf("get after set = %q", got)
+	}
+
+	values, isDefault, err := store.GetKeywordList("drift_placeholder_keywords")
+	if err != nil || isDefault || len(values) != 2 {
+		t.Errorf("store value after set = %q (isDefault=%v, err=%v)", values, isDefault, err)
+	}
+
+	buf.Reset()
+	if err := runKeywordsCmd(store, &buf, []string{"clear", "drift_placeholder_keywords"}); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	buf.Reset()
+	if err := runKeywordsCmd(store, &buf, []string{"get", "drift_placeholder_keywords"}); err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got := strings.TrimSpace(buf.String()); !strings.HasPrefix(got, `(default) ["tbd"`) {
+		t.Errorf("get after clear = %q, want defaults", got)
+	}
+}
+
+func TestRunKeywordsCmd_SetInvalidValue_ErrorsAndKeepsValue(t *testing.T) {
+	store, _ := newTestStore(t)
+	var buf bytes.Buffer
+	if err := runKeywordsCmd(store, &buf, []string{"set", "drift_superseded_keywords", `["veraltet"]`}); err != nil {
+		t.Fatalf("seed set: %v", err)
+	}
+	err := runKeywordsCmd(store, &buf, []string{"set", "drift_superseded_keywords", "veraltet"})
+	if err == nil || !strings.Contains(err.Error(), "JSON array of strings") {
+		t.Fatalf("expected a JSON array error, got %v", err)
+	}
+	values, _, _ := store.GetKeywordList("drift_superseded_keywords")
+	if len(values) != 1 || values[0] != "veraltet" {
+		t.Errorf("rejected set must keep the stored value; got %q", values)
+	}
+}
+
+func TestRunKeywordsCmd_UsageErrors(t *testing.T) {
+	store, _ := newTestStore(t)
+	for _, args := range [][]string{
+		{"set", "drift_superseded_keywords"},
+		{"get"},
+		{"clear"},
+		{"frobnicate"},
+		{"get", "drift_typo_keywords"},
+	} {
+		var buf bytes.Buffer
+		if err := runKeywordsCmd(store, &buf, args); err == nil {
+			t.Errorf("expected an error for args %q", args)
+		}
+	}
 }

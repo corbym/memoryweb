@@ -414,6 +414,43 @@ For disconnected memories specifically:
 
 Unlinked memories either need connecting or archiving. If you can't remember why something was saved and it has no connections, it's probably safe to archive.
 
+### Tuning the stale-check keywords
+
+The stale check finds some candidates by matching words in labels and descriptions. For example, a label that contains "deprecated" is flagged as possibly superseded. The default words are English. You can replace them for one database, for example to file in another language or to stop a word from causing false positives.
+
+Matching is case-insensitive and matches any part of a word. So `old` also matches "threshold", and `decide` also matches "decides". If a short default word causes false positives, set the list without it.
+
+Use the `keywords` subcommand. It reads and writes the database you point it at (`--db`, or the default database):
+
+```sh
+memoryweb keywords                      # list every key, its purpose and its current value
+memoryweb keywords get <key>            # print one key's value
+memoryweb keywords set <key> '<json>'   # replace the list for one key
+memoryweb keywords clear <key>          # remove your list; the defaults apply again
+```
+
+Each value is a JSON array of strings with at least one non-blank entry. An invalid value is rejected, and the stored value stays as it was. A value replaces the defaults; it does not add to them.
+
+| Key | What it controls | Default |
+|-----|------------------|---------|
+| `drift_superseded_keywords` | Labels flagged as possibly superseded | `["old", "deprecated", "replaced", "legacy", "previous"]` |
+| `drift_open_question_keywords` | Labels or descriptions treated as open questions. These are flagged when not revised for 30 days. | `["open question", "unresolved", "tbd", "todo"]` |
+| `drift_completion_keywords` | Words in a connected memory that signal a placeholder is now done | `["complete", "shipped", "resolved", "done", "closed"]` |
+| `drift_placeholder_keywords` | Labels treated as placeholders | `["tbd", "todo", "fixme", "open question", "pending", "placeholder", "decide"]` |
+| `lifecycle_resolved_prefix` | Label prefixes that mark a memory as resolved (legacy marker) | `["RESOLVED"]` |
+
+Example: stop "threshold" from being flagged as superseded, and add a German word:
+
+```sh
+memoryweb keywords set drift_superseded_keywords '["deprecated", "replaced", "legacy", "previous", "veraltet"]'
+```
+
+To undo it:
+
+```sh
+memoryweb keywords clear drift_superseded_keywords
+```
+
 ### The "why this mattered" test
 
 Before saving anything, a useful mental test: *if someone read this six months from now with no context, would they understand why it mattered?*

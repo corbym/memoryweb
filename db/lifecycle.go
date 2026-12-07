@@ -123,7 +123,7 @@ func (st *Store) LifecycleStates(nodeIDs []string) (map[string]LifecycleState, e
 		}
 	}
 
-	resolvedPrefixes := loadKeywordList(st, "lifecycle_resolved_prefix", []string{"RESOLVED"})
+	resolvedPrefixes := loadKeywordList(st, "lifecycle_resolved_prefix")
 	resolved := make(map[string]bool)
 	for id := range liveIDs {
 		if contested[id] {

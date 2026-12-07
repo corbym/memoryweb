@@ -381,18 +381,26 @@ func TestDriftSupersededLabel(t *testing.T) {
 }
 
 // TestDriftStaleOpenQuestion: a node whose description contains "open question"
-// with occurred_at > 30 days ago must appear with reason containing "open question".
-
-// TestDriftStaleOpenQuestion: a node whose description contains "open question"
-// with occurred_at > 30 days ago must appear with reason containing "open question".
+// and that has not been revised for more than 30 days must appear with a
+// reason containing "open question". occurred_at plays no part in the rule
+// (STORY-023): the clock is COALESCE(updated_at, created_at).
 func TestDriftStaleOpenQuestion(t *testing.T) {
-	_, h := newEnv(t)
-	staleDate := time.Now().AddDate(0, 0, -31).Format("2006-01-02")
+	dbPath, _, h := newEnvWithPath(t)
 	id := addNode(t, h, "RST handler timing", "test-drift-3", map[string]any{
 		"description": "open question: should we patch at boot or at runtime?",
-		"occurred_at": staleDate,
 		"why_matters": "unresolved timing decision that affects boot reliability",
 	})
+
+	rawDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	stale := time.Now().UTC().AddDate(0, 0, -31).Format("2006-01-02T15:04:05Z")
+	if _, err := rawDB.Exec(`UPDATE nodes SET created_at = ?, updated_at = ? WHERE id = ?`, stale, stale, id); err != nil {
+		rawDB.Close()
+		t.Fatalf("backdate: %v", err)
+	}
+	rawDB.Close()
 
 	tr := call(t, h, "audit", map[string]any{"mode": "stale", "domain": "test-drift-3"})
 	mustNotError(t, tr)

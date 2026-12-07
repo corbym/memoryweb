@@ -12,3 +12,5 @@ When a story reaches `done`, remove it from the backlog and renumber.
 7. [STORY-020](epic-005-issue-41-core-correctness-fixes/story-020.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — Add review_after field to nodes — schema, remember, revise parameters
 8. [STORY-021](epic-005-issue-41-core-correctness-fixes/story-021.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — Drift rule: flag nodes past their review_after date in audit(mode=stale) and stale_count
 9. [STORY-022](epic-005-issue-41-core-correctness-fixes/story-022.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — revise(verified=true) — record in-place verification without content change
+10. [STORY-026](epic-005-issue-41-core-correctness-fixes/story-026.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — audit(mode=stale) node_kind filter is not applied to the placeholders section
+11. [STORY-027](epic-005-issue-41-core-correctness-fixes/story-027.md) ([EPIC-005](epic-005-issue-41-core-correctness-fixes/epic-005.md)) — Drift keyword matching: word-boundary instead of substring
